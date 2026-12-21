@@ -1,25 +1,25 @@
-# Builds and publishes the site to GitHub Pages on every push to main.
+# Publishes the site to GitHub Pages on every push to main (or master).
 #
-# Three things happen here that matter for security and privacy:
-#   1. Only the files the site actually needs are published — the README,
-#      the tools folder and the git history stay out of the deployed tree.
-#   2. Every image has its metadata stripped. Photos straight from a camera
-#      or phone carry GPS coordinates, camera serial numbers and timestamps;
-#      publishing those tells the world where you live and shoot.
-#   3. The build fails if any GPS tag survives, so this can't quietly stop
-#      working one day.
+# This file is part of site-kit and is identical in every site. Don't edit it
+# here: change it in site-kit and run kit/sync.sh in each site.
 #
-# It also regenerates images/manifest.json, so adding a photo is just a
-# matter of dropping the file in and pushing.
-name: Deploy portfolio
+# What it does, in order:
+#   1. kit/build.py copies ONLY the files named in site.conf into _site/,
+#      and writes the image manifests and products.json.
+#   2. Every image has its metadata stripped. Photos from a camera or phone
+#      carry GPS coordinates, serial numbers and timestamps.
+#   3. The build fails if anything identifying survives, so this can't
+#      quietly stop working one day.
+#
+# Requires Settings → Pages → Source → "GitHub Actions" on the repo.
+name: Deploy site
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:      # lets you re-run it by hand from the Actions tab
 
-# Least privilege: this workflow can read the repo and publish Pages.
-# It cannot write to the repository, open issues, or touch anything else.
+# Least privilege: read the repo and publish Pages, nothing else.
 permissions:
   contents: read
   pages: write
@@ -31,77 +31,46 @@ concurrency:
 
 jobs:
   build:
+    # site-kit itself isn't a site; only its copies publish.
+    if: github.event.repository.name != 'site-kit'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          # Don't leave a credential lying around in .git/config for the
-          # rest of the job. Nothing here needs to push.
-          persist-credentials: false
+          persist-credentials: false   # nothing here needs to push
 
       - name: Install exiftool
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libimage-exiftool-perl
 
       - name: Assemble the published site
-        run: |
-          set -euo pipefail
-          mkdir -p _site
-          # An explicit allow-list. Anything not named here is never published.
-          cp index.html style.css fonts.css config.js app.js favicon.svg grain.svg _site/
-          [ -f _headers ] && cp _headers _site/ || true
-          [ -d fonts ] && cp -r fonts _site/ || true
-          cp -r images _site/images
-          # macOS folder metadata should never reach the web.
-          find _site -name '.DS_Store' -delete
-          find _site -name '._*' -delete
+        run: python3 kit/build.py
 
       - name: Strip metadata from every image
         run: |
           set -euo pipefail
-          # -all= deletes every tag; the two -tagsfromfile @ copies put back the
-          # only two we actually need, both harmless:
-          #
-          #   icc_profile — the colour profile. Without it a Display-P3 or
-          #                 Adobe RGB photo gets read as sRGB and the colours
-          #                 shift visibly.
-          #   Orientation — the rotate flag. Without it a portrait photo
-          #                 straight from a camera displays on its side.
-          #
-          # This is a tag-level edit, not a re-encode: the pixels are untouched
-          # and there is no quality loss.
+          # -all= deletes every tag; -tagsfromfile @ puts back only the two
+          # harmless ones that matter: the colour profile (so colours don't
+          # shift) and Orientation (so portraits aren't sideways).
+          # A tag-level edit, not a re-encode: pixels are untouched.
           exiftool -all= -tagsfromfile @ -icc_profile -Orientation \
-                   -overwrite_original -r -q -q _site/images
+                   -ext jpg -ext jpeg -ext png -ext webp -ext gif -ext avif \
+                   -overwrite_original -r -q -q _site
           echo "Metadata stripped (colour profile and orientation preserved)."
 
       - name: Verify nothing identifying survived
         run: |
           set -euo pipefail
-          # -q -q silences the "N image files read" summary, so an empty result
-          # here really means no tags matched.
           LEAKS=$(exiftool -q -q -m -s3 -r \
+                    -ext jpg -ext jpeg -ext png -ext webp -ext gif -ext avif \
                     -gps:all -serialnumber -bodyserialnumber -internalserialnumber \
                     -lensserialnumber -ownername -artist -cameraid \
-                    _site/images 2>/dev/null | tr -d '[:space:]')
+                    _site 2>/dev/null | tr -d '[:space:]')
           if [ -n "$LEAKS" ]; then
             echo "::error::Identifying metadata is still present in a published image. Refusing to deploy."
-            exiftool -r -gps:all -serialnumber -ownername -artist _site/images
+            exiftool -r -gps:all -serialnumber -ownername -artist _site
             exit 1
           fi
           echo "No GPS coordinates, serial numbers or owner names in any image."
-
-      - name: Generate images/manifest.json
-        run: |
-          python3 - <<'PY'
-          import os, json, re
-          d = "_site/images"
-          files = sorted(
-              f for f in os.listdir(d)
-              if re.search(r"\.(jpe?g|png|webp|gif|avif)$", f, re.I)
-          )
-          with open(os.path.join(d, "manifest.json"), "w") as fh:
-              json.dump(files, fh, indent=0)
-          print(f"{len(files)} image(s) written to images/manifest.json")
-          PY
 
       - uses: actions/configure-pages@v6
 

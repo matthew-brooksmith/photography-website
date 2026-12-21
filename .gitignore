@@ -3,6 +3,7 @@
 # ones you never uploaded.
 .DS_Store
 ._*
+Thumbs.db
 
 # Editor cruft
 .vscode/
@@ -14,6 +15,6 @@ _site/
 
 # NOT ignored, deliberately:
 #   fonts/      — self-hosted font files must be committed and published
-#   config.js   — your settings; it's meant to be public
+#   config.js   — site settings; meant to be public
 __pycache__/
 *.pyc
