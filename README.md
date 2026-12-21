@@ -14,9 +14,12 @@ photo-website/
 ├── _headers                      security headers, for if you leave GitHub Pages
 ├── README.md                     this file
 ├── .gitignore                    keeps .DS_Store and friends out of the repo
-├── tools/fetch-fonts.py          downloads the fonts once, so Google isn't involved
+├── site.conf                     which files get published (an allow-list)
+├── kit/                          shared tooling from site-kit (leave alone, see §9)
+│   ├── build.py                  assembles the site; also previews it locally
+│   └── fetch-fonts.py            downloads the fonts once, so Google isn't involved
 ├── .github/
-│   ├── workflows/deploy.yml      strips photo metadata, builds the manifest, publishes
+│   ├── workflows/deploy.yml      strips photo metadata, builds the manifest, publishes (shared)
 │   └── dependabot.yml            watches the actions above for security updates
 └── images/
     ├── 2025-01-12.jpg            your photos, named by date
@@ -289,10 +292,10 @@ published is stripped.
 
 ### What's protected in the deploy
 
-- **An allow-list of published files.** The workflow copies named files into a
-  clean `_site/` directory rather than publishing the repository wholesale, so the
-  README, the `tools/` folder and anything else you leave lying around never reach
-  the web.
+- **An allow-list of published files.** The workflow copies only the files named
+  in `site.conf` into a clean `_site/` directory rather than publishing the
+  repository wholesale, so the README, the `kit/` folder and anything else you
+  leave lying around never reach the web.
 - **`.DS_Store` files are deleted at build time** as well as being gitignored.
   They list every filename in a folder, including ones you never published.
 - **Least-privilege token.** The workflow can read the repo and publish Pages, and
@@ -361,7 +364,7 @@ Policy would have to permit.
 So the fonts are self-hosted. To fetch them, run this once:
 
 ```
-python3 tools/fetch-fonts.py
+python3 kit/fetch-fonts.py
 ```
 
 It downloads the `.woff2` file into `fonts/` and rewrites `fonts.css` to point at
@@ -384,3 +387,26 @@ Narrow Bold** — a reasonable stand-in, just not the same.
   analytics, no third-party requests once the fonts are self-hosted. There is no
   personal data here to protect, and no privacy policy needed. That changes the
   day you add a contact form.
+
+---
+
+## 9. Shared tooling (site-kit)
+
+The build script, the deploy workflow, the font fetcher, `.gitignore` and
+Dependabot settings are shared with the other sites and come from
+[site-kit](https://github.com/matthew-brooksmith/site-kit). Don't edit them
+here: change them in site-kit, then in this folder run
+
+```
+bash kit/sync.sh
+```
+
+and review `git diff` before committing. To preview exactly what will be
+published:
+
+```
+python3 kit/build.py --serve
+```
+
+The design (`index.html`, `style.css`, `app.js`, `config.js`) is this site's
+own and is never touched by the kit.
